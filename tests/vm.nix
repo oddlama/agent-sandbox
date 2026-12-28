@@ -189,6 +189,16 @@
           assert reachable(out) == ["web"], out
           assert out.strip().endswith("1"), out
 
+      with subtest("resolv.conf may be a link to anywhere"):
+          for target in ["/mnt/wsl/resolv.conf", "/run/resolver/resolv.conf", "/etc/resolver/resolv.conf"]:
+              machine.succeed(
+                  f"mkdir -p $(dirname {target}) && echo 'nameserver {WEB_IP}' > {target} && ln -sfn {target} /etc/resolv.conf"
+              )
+              for options in ["", "--private-net", "--nix-store none --net-allow web.test:80"]:
+                  out = machine.succeed(sandbox(options, PROBE))
+                  assert "web" in reachable(out), f"{target} {options}: {out}"
+          machine.succeed(f"rm /etc/resolv.conf && echo 'nameserver {WEB_IP}' > /etc/resolv.conf")
+
       with subtest("learning writes a preset, which can then be enforced"):
           machine.succeed(sandbox("--net-learn learned", f"curl -s -o /dev/null http://web.test/; curl -s -o /dev/null http://{OTHER_IP}/; true"))
           preset = machine.succeed("cat /home/alice/.config/agent-sandbox/presets/learned")
