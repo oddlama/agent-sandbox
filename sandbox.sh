@@ -368,7 +368,8 @@ case $nix in # private nix store: the host store below, additions on top; its st
   disk) args+=(--overlay-src /nix/store --overlay "$NIX_DIR/upper" "$NIX_DIR/work" /nix/store --bind "$NIX_DIR/var" /run/nix) ;;
 esac
 [[ -L /run/current-system ]] && args+=(--symlink "$(readlink /run/current-system)" /run/current-system)
-resolv=$(readlink -f /etc/resolv.conf || true) # NixOS: -> /run/systemd/resolve/stub-resolv.conf
+# often a link, e.g. to /run/systemd/resolve/stub-resolv.conf or, on WSL, /mnt/wsl/resolv.conf
+resolv=$(readlink -f /etc/resolv.conf || true)
 if ((private_net)); then
   # the host's resolver (often on the host's loopback) is out of reach: ask pasta instead
   conf="nameserver $DNS_ADDR"$'\n'
@@ -378,10 +379,13 @@ if ((private_net)); then
     done </etc/resolv.conf
   fi
   exec {resolv_fd}< <(printf '%s' "$conf")
-  [[ $resolv == /run/* ]] || resolv=/etc/resolv.conf
-  args+=(--perms 0444 --ro-bind-data "$resolv_fd" "$resolv")
+  # bwrap refuses to mount on a link, so mount on what it points to
+  args+=(--perms 0444 --ro-bind-data "$resolv_fd" "${resolv:-/etc/resolv.conf}")
 else
-  [[ $resolv == /run/* && -f $resolv ]] && args+=(--ro-bind "$resolv" "$resolv")
+  case $resolv in
+    /etc/* | /nix/* | /usr/*) ;; # visible already
+    *) [[ -f $resolv ]] && args+=(--ro-bind "$resolv" "$resolv") ;;
+  esac
 fi
 if ((gpu)); then
   for dev in /dev/dri /dev/nvidia*; do args+=(--dev-bind "$dev" "$dev"); done
